@@ -130,6 +130,18 @@ describe("集計 API", () => {
     expect(r.data.settings.payday).toMatchObject({ payDay: 25, closingDay: 31 });
   });
 
+  it("給料日: 期間内の給料日ごとの見込み額 (未設定なら空)", async () => {
+    const { cookie } = await setup();
+    const base = { hourlyWage: 1200, transportPerDay: 300, incomeWallYen: null, wallLabel: null, includeTransportInWall: false };
+    const q = "/stats/paydays?from=2026-12-01&to=2026-12-31";
+    expect((await call(cookie, "GET", q)).data).toEqual({ paydays: [] });
+    await call(cookie, "PUT", "/settings", { ...base, payDay: 25, closingDay: 31, payMonthOffset: 1, payDayShift: "none" });
+    const r = await call(cookie, "GET", q);
+    expect(r.data.paydays).toHaveLength(1);
+    expect(r.data.paydays[0]).toMatchObject({ payDate: "2026-12-25", from: "2026-11-01", to: "2026-11-30", workDays: 2, total: 15000 });
+    expect((await call(cookie, "GET", "/stats/paydays?from=2026-12-31&to=2026-12-01")).status).toBe(400);
+  });
+
   it("給与: 不正な年や基準日は 400、他ユーザーのシフトは含まない", async () => {
     const { cookie } = await setup();
     expect((await call(cookie, "GET", "/stats/pay?year=abc&today=2026-11-15")).status).toBe(400);

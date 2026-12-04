@@ -68,10 +68,12 @@ export function nextPayday(today: string, rule: PaydayRule): PayPeriod {
   }
 }
 
-/** 表示月 [from, to] に入る給料日 (土日の補正で前後の月から入ってくるものも含む) */
-export function paydaysBetween(from: string, to: string, rule: PaydayRule): string[] {
-  const month = from.slice(0, 7);
-  return [-1, 0, 1, 2]
-    .map((n) => paydayOf(addMonths(month, n), rule))
-    .filter((d) => d >= from && d <= to);
+/** [from, to] に入る給料日と対象期間 (土日の補正で前後の月から入ってくるものも含む) */
+export function paydaysBetween(from: string, to: string, rule: PaydayRule): PayPeriod[] {
+  const result: PayPeriod[] = [];
+  for (let m = addMonths(from.slice(0, 7), -1); m <= addMonths(to.slice(0, 7), 1); m = addMonths(m, 1)) {
+    const p = periodFor(m, rule);
+    if (p.payDate >= from && p.payDate <= to) result.push(p);
+  }
+  return result;
 }

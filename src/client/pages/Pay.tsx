@@ -9,7 +9,7 @@ import { ICON_PROPS } from "../components/Layout";
 import { Button, Hint, LoadError, Section } from "../components/ui";
 import { formatMinutes } from "../lib/shiftData";
 import { useResource } from "../lib/useResource";
-import { dayLabel } from "./Calendar";
+import { dayLabel, md, periodLabel } from "./Calendar";
 
 type PaydayPay = PayPeriod & PaySummary;
 
@@ -21,9 +21,6 @@ type PayResponse = {
   nextPayday: PaydayPay | null;
 };
 
-/** "2026-10-26" -> "10/26" */
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-const periodLabel = (p: PayPeriod) => `${md(p.from)}〜${md(p.to)}分`;
 
 const yen = (n: number) => `${n.toLocaleString("ja-JP")}円`;
 /** 大きな金額は万円単位 (小数1桁) */

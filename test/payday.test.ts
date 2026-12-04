@@ -52,6 +52,6 @@ describe("payday", () => {
     // 2026-10-31 は土曜 → 11/2 (月)
     const r = { ...rule, payDay: 31, payDayShift: "after" as const };
     expect(nextPayday("2026-11-01", r)).toMatchObject({ payMonth: "2026-10", payDate: "2026-11-02" });
-    expect(paydaysBetween("2026-11-01", "2026-11-30", r)).toEqual(["2026-11-02", "2026-11-30"]);
+    expect(paydaysBetween("2026-11-01", "2026-11-30", r).map((p) => p.payDate)).toEqual(["2026-11-02", "2026-11-30"]);
   });
 });

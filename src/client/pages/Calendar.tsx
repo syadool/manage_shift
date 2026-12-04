@@ -2,8 +2,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { workedMinutes } from "../../shared/calc";
 import { addMonths, calendarCells, isValidDate, monthRange, today, WEEKDAYS, weekday } from "../../shared/dates";
-import { paydaysBetween } from "../../shared/payday";
-import type { SettingsInput } from "../../shared/schemas";
+import type { PaySummary } from "../../shared/calc";
+import type { PayPeriod } from "../../shared/payday";
 import { ICON_PROPS } from "../components/Layout";
 import { Button, ErrorText, Hint } from "../components/ui";
 import {
@@ -19,6 +19,13 @@ import {
 import { useResource } from "../lib/useResource";
 
 const monthLabel = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5, 7))}月`;
+type Payday = PayPeriod & PaySummary;
+
+/** "2026-10-26" -> "10/26" */
+export const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+export const periodLabel = (p: PayPeriod) => `${md(p.from)}〜${md(p.to)}分`;
+const paydayAmount = (p: PaySummary) => `約${p.total.toLocaleString("ja-JP")}円`;
+
 export const dayLabel = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}（${WEEKDAYS[weekday(d)]}）`;
 
 export function Calendar() {
@@ -33,18 +40,9 @@ export function Calendar() {
   // シフトの記号 (手入力で記号なしのシフトは空)
   const symbolOf = (s: Shift) => (s.shiftCodeId ? (codeById.get(s.shiftCodeId)?.symbol ?? "") : "");
   const go = (n: number) => setParams({ m: addMonths(month, n) });
-  const { data: settingsData } = useResource<{ settings: SettingsInput }>("/settings");
-  const st = settingsData?.settings;
-  const paydays = new Set(
-    st?.payDay != null
-      ? paydaysBetween(from, to, {
-          payDay: st.payDay,
-          closingDay: st.closingDay ?? 31,
-          payMonthOffset: st.payMonthOffset ?? 1,
-          payDayShift: st.payDayShift ?? "before",
-        })
-      : [],
-  );
+  // 給料日と、その日に支払われる見込み額
+  const { data: paydayData } = useResource<{ paydays: Payday[] }>(`/stats/paydays?from=${from}&to=${to}`);
+  const paydays = new Map((paydayData?.paydays ?? []).map((p) => [p.payDate, p]));
 
   const cells = calendarCells(month);
   // 自分の時間未登録のシフト (記号表に無い記号で取り込んだもの)
@@ -96,7 +94,7 @@ export function Calendar() {
               key={d}
               date={d}
               isToday={d === now}
-              isPayday={paydays.has(d)}
+              payday={paydays.get(d)}
               {...coworkersOn(byDate.get(d) ?? [], me?.id ?? null)}
               unknown={myUnknown(d)}
               memberName={name}
@@ -117,10 +115,11 @@ export function Calendar() {
           <span className="text-ink-500">実働 </span>
           {formatMinutes(totalMinutes)}
         </span>
-        {[...paydays].map((d) => (
-          <span key={d}>
+        {[...paydays.values()].map((p) => (
+          <span key={p.payDate}>
             <span className="text-ink-500">給料日 </span>
-            {dayLabel(d)}
+            {dayLabel(p.payDate)}
+            <span className="pl-1 tabular-nums">{paydayAmount(p)}</span>
           </span>
         ))}
         {unknownDays > 0 && (
@@ -164,7 +163,7 @@ export function Calendar() {
 function DayCell({
   date,
   isToday,
-  isPayday,
+  payday,
   mine,
   unknown,
   coworkers,
@@ -173,7 +172,7 @@ function DayCell({
 }: {
   date: string;
   isToday: boolean;
-  isPayday: boolean;
+  payday: Payday | undefined;
   mine: Shift[];
   unknown: UnknownShift[];
   coworkers: { memberId: string }[];
@@ -186,10 +185,19 @@ function DayCell({
       <span className={`text-xs ${isToday ? "font-bold text-ink-900 underline underline-offset-4" : "text-ink-500"}`}>
         {day}
       </span>
-      {isPayday && (
-        <span title="給料日" className="ml-1 rounded-sm border border-ink-300 px-0.5 text-xs leading-none text-ink-700">
+      {payday && (
+        <span className="group/payday relative ml-1 inline-block rounded-sm border border-ink-300 px-0.5 text-xs leading-none text-ink-700">
           <span aria-hidden="true" className="md:hidden">¥</span>
           <span className="sr-only md:not-sr-only">給料日</span>
+          <span className="sr-only">{` ${paydayAmount(payday)}（${periodLabel(payday)}）`}</span>
+          {/* ポイントすると見込み額を表示。右端の列ははみ出さないよう右寄せにする */}
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-full z-10 mt-1 hidden rounded-sm border border-ink-100 bg-white px-1 py-0.5 text-xs leading-tight whitespace-nowrap text-ink-900 shadow-sm group-hover/payday:block ${weekday(date) >= 4 ? "right-0" : "left-0"}`}
+          >
+            給料日 {paydayAmount(payday)}
+            <span className="block text-ink-500">{periodLabel(payday)}</span>
+          </span>
         </span>
       )}
       {mine.map((m) => {
