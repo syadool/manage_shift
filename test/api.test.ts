@@ -34,9 +34,47 @@ describe("設定", () => {
       incomeWallYen: 1_300_000,
       wallLabel: "扶養",
       includeTransportInWall: false,
+      payDay: 25,
+      closingDay: 31,
+      payMonthOffset: 1,
+      payDayShift: "after",
     };
     expect((await call(cookie, "PUT", "/settings", input)).status).toBe(200);
     expect((await call(cookie, "GET", "/settings")).data.settings).toEqual(input);
+  });
+
+  it("給料日の項目を省略して保存しても (古い画面から) 給料日の設定は消えない", async () => {
+    const { cookie } = await createUser();
+    expect((await call(cookie, "GET", "/settings")).data.settings).toMatchObject({
+      payDay: null,
+      closingDay: 31,
+      payMonthOffset: 1,
+      payDayShift: "before",
+    });
+    const base = { hourlyWage: 1000, transportPerDay: 0, incomeWallYen: null, wallLabel: null, includeTransportInWall: false };
+    await call(cookie, "PUT", "/settings", { ...base, payDay: 10, closingDay: 20, payMonthOffset: 0, payDayShift: "none" });
+    await call(cookie, "PUT", "/settings", { ...base, hourlyWage: 1100 });
+    expect((await call(cookie, "GET", "/settings")).data.settings).toMatchObject({
+      hourlyWage: 1100,
+      payDay: 10,
+      closingDay: 20,
+      payMonthOffset: 0,
+      payDayShift: "none",
+    });
+  });
+
+  it("給料日が範囲外なら 400", async () => {
+    const { cookie } = await createUser();
+    const r = await call(cookie, "PUT", "/settings", {
+      hourlyWage: 0,
+      transportPerDay: 0,
+      incomeWallYen: null,
+      wallLabel: null,
+      includeTransportInWall: false,
+      payDay: 32,
+    });
+    expect(r.status).toBe(400);
+    expect(r.data.error).toContain("給料日");
   });
 
   it("不正な値は 400 とメッセージ", async () => {

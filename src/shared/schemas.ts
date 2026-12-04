@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { daysBetween, isValidDate } from "./dates";
+import { PAY_DAY_SHIFTS } from "./payday";
 
 /** API の入力スキーマ (サーバーとクライアントで共有) */
 
@@ -9,6 +10,13 @@ const yen = (label: string, max: number) =>
     .int(`${label}は整数で入力してください`)
     .min(0, `${label}は0以上で入力してください`)
     .max(max, `${label}が大きすぎます`);
+
+const day = (label: string) =>
+  z
+    .number({ error: `${label}を指定してください` })
+    .int(`${label}が正しくありません`)
+    .min(1, `${label}が正しくありません`)
+    .max(31, `${label}が正しくありません`);
 
 export const time = z
   .string()
@@ -21,6 +29,11 @@ export const settingsInput = z.object({
   incomeWallYen: yen("年収の壁", 100_000_000).nullable(),
   wallLabel: z.string().trim().max(40, "壁の名前は40文字までです").nullable(),
   includeTransportInWall: z.boolean(),
+  /* 給料日の設定。古い画面から保存されたときに消さないよう省略可 (省略時は変更しない) */
+  payDay: day("給料日").nullable().optional(),
+  closingDay: day("締め日").optional(),
+  payMonthOffset: z.number().int().min(0).max(2, "支払月は当月〜翌々月で指定してください").optional(),
+  payDayShift: z.enum(PAY_DAY_SHIFTS, { error: "土日の扱いが正しくありません" }).optional(),
 });
 export type SettingsInput = z.infer<typeof settingsInput>;
 

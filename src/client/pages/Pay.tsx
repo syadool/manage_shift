@@ -3,17 +3,27 @@ import { ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import type { PaySummary } from "../../shared/calc";
 import { today } from "../../shared/dates";
+import type { PaydayRule, PayPeriod } from "../../shared/payday";
 import type { YearPay } from "../../shared/stats";
 import { ICON_PROPS } from "../components/Layout";
 import { Button, Hint, LoadError, Section } from "../components/ui";
 import { formatMinutes } from "../lib/shiftData";
 import { useResource } from "../lib/useResource";
+import { dayLabel } from "./Calendar";
+
+type PaydayPay = PayPeriod & PaySummary;
 
 type PayResponse = {
   hasMe: boolean;
-  settings: { hourlyWage: number; transportPerDay: number };
+  settings: { hourlyWage: number; transportPerDay: number; payday: PaydayRule | null };
   pay: YearPay;
+  paydays: PaydayPay[];
+  nextPayday: PaydayPay | null;
 };
+
+/** "2026-10-26" -> "10/26" */
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const periodLabel = (p: PayPeriod) => `${md(p.from)}〜${md(p.to)}分`;
 
 const yen = (n: number) => `${n.toLocaleString("ja-JP")}円`;
 /** 大きな金額は万円単位 (小数1桁) */
@@ -131,6 +141,42 @@ function MonthlyBars({ months, now }: { months: YearPay["months"]; now: string }
   );
 }
 
+/** 給料日ごとの支給額。今日までに支払われたものは実績、以降は見込み */
+function PaydayTable({ paydays, now }: { paydays: PaydayPay[]; now: string }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-separate border-spacing-0 text-sm">
+        <thead>
+          <tr className="text-xs text-ink-500">
+            <th className="py-1 pr-2 text-left font-normal">給料日</th>
+            <th className="py-1 pr-2 text-left font-normal">対象期間</th>
+            <th className="py-1 pr-2 text-right font-normal">出勤</th>
+            <th className="py-1 text-right font-normal">支給額</th>
+          </tr>
+        </thead>
+        <tbody>
+          {paydays.map((p) => (
+            <tr key={p.payMonth} className={p.payDate < now ? "text-ink-700" : "text-ink-500"}>
+              <td className="border-t border-ink-100 py-1 pr-2 whitespace-nowrap">
+                {dayLabel(p.payDate)}
+                {p.payDate === now && <span className="pl-1 text-xs text-ink-900">今日</span>}
+              </td>
+              <td className="border-t border-ink-100 py-1 pr-2 whitespace-nowrap tabular-nums">
+                {md(p.from)}〜{md(p.to)}
+              </td>
+              <td className="border-t border-ink-100 py-1 pr-2 text-right tabular-nums">{p.workDays}日</td>
+              <td className="border-t border-ink-100 py-1 text-right tabular-nums">
+                {p.payDate >= now && p.total > 0 ? "約" : ""}
+                {yen(p.total)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Row({ label, p, strong }: { label: string; p: PaySummary; strong?: boolean }) {
   return (
     <tr className={strong ? "text-ink-900" : ""}>
@@ -188,10 +234,25 @@ export function Pay() {
 
       {data?.hasMe && (
         <>
-          <div className="grid grid-cols-2 gap-2 pt-1 pb-4">
+          <div className="grid grid-cols-2 gap-2 pt-1 pb-4 sm:grid-cols-3">
             {thisMonth && <Stat label="今月" value={yen(thisMonth.total)} sub={`${thisMonth.workDays}日 ・ ${formatMinutes(thisMonth.workedMinutes)}`} />}
             <Stat label="年間 (見込み含む)" value={yen(data.pay.total.total)} sub={`${data.pay.total.workDays}日`} />
+            {data.nextPayday && (
+              <Stat
+                label={`次の給料日 ${dayLabel(data.nextPayday.payDate)}`}
+                value={`約${yen(data.nextPayday.total)}`}
+                sub={periodLabel(data.nextPayday)}
+              />
+            )}
           </div>
+          {!data.nextPayday && (
+            <Hint>
+              <Link to="/settings" className="underline">
+                設定
+              </Link>
+              で給料日と締め日を入力すると、給料日ごとの支給額が表示されます
+            </Hint>
+          )}
 
           {data.pay.wall && (
             <Section title={`年収の壁 ${man(data.pay.wall.wall)}${data.pay.wall.label ? ` ・ ${data.pay.wall.label}` : ""}`}>
@@ -200,6 +261,13 @@ export function Pay() {
                 勤務日で集計した概算です{data.pay.wall.includeTransport ? " (交通費を含む)" : " (交通費を含まない)"}
                 。給料日や締め日による年のずれは考慮していません
               </Hint>
+            </Section>
+          )}
+
+          {data.paydays.length > 0 && (
+            <Section title="給料日ごと">
+              <PaydayTable paydays={data.paydays} now={now} />
+              <Hint>対象期間に入っているシフトからの概算です。税金・社会保険料などの控除は含みません</Hint>
             </Section>
           )}
 

@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { and, eq, gte, lte } from "drizzle-orm";
-import { coworkerStats } from "../../shared/calc";
+import { coworkerStats, summarizePay, type PayRule, type WorkShift } from "../../shared/calc";
+import { nextPayday, paydaysInYear, type PaydayRule, type PayPeriod } from "../../shared/payday";
 import { daysBetween } from "../../shared/dates";
 import { dateString } from "../../shared/schemas";
 import { summarizeYear } from "../../shared/stats";
@@ -23,6 +24,15 @@ const payQuery = z.object({
     .transform(Number),
   /** 利用者の端末の今日 (年収の壁の予測の基準日。サーバーの時刻帯に依存しないよう受け取る) */
   today: dateString,
+});
+
+/** 給料日ごとの支給額 (対象期間に働いた分) */
+const payFor = (p: PayPeriod, shifts: WorkShift[], rule: PayRule) => ({
+  ...p,
+  ...summarizePay(
+    shifts.filter((s) => s.date >= p.from && s.date <= p.to),
+    rule,
+  ),
 });
 
 const shiftCols = {
@@ -81,22 +91,35 @@ export const statsRoutes = new Hono<AppEnv>()
       label: setting?.wallLabel ?? null,
       includeTransport: setting?.includeTransportInWall ?? false,
     };
+    const paydayRule: PaydayRule | null =
+      setting?.payDay != null
+        ? {
+            payDay: setting.payDay,
+            closingDay: setting.closingDay,
+            payMonthOffset: setting.payMonthOffset,
+            payDayShift: setting.payDayShift,
+          }
+        : null;
+    const periods = paydayRule ? paydaysInYear(year, paydayRule) : [];
+    const next = paydayRule ? nextPayday(today, paydayRule) : null;
+    // 給料日の対象期間は年をまたぐので、年の範囲と合わせて取得する
+    const ranges = [{ from: `${year}-01-01`, to: `${year}-12-31` }, ...periods, ...(next ? [next] : [])];
+    const from = ranges.reduce((m, r) => (r.from < m ? r.from : m), ranges[0].from);
+    const to = ranges.reduce((m, r) => (r.to > m ? r.to : m), ranges[0].to);
     const mine = me
       ? await db
           .select(shiftCols)
           .from(shifts)
           .where(
-            and(
-              eq(shifts.userId, userId),
-              eq(shifts.memberId, me.id),
-              gte(shifts.date, `${year}-01-01`),
-              lte(shifts.date, `${year}-12-31`),
-            ),
+            and(eq(shifts.userId, userId), eq(shifts.memberId, me.id), gte(shifts.date, from), lte(shifts.date, to)),
           )
       : [];
     return c.json({
       hasMe: !!me,
-      settings: { ...rule, ...wall },
+      settings: { ...rule, ...wall, payday: paydayRule },
+      // summarizeYear は対象年の外のシフトを除いて集計する
       pay: summarizeYear(year, mine, rule, today, wall),
+      paydays: periods.map((p) => payFor(p, mine, rule)),
+      nextPayday: next ? payFor(next, mine, rule) : null,
     });
   });
