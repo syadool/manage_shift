@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { CommittedRow } from "../../shared/importing";
+import { PAY_DAY_SHIFTS } from "../../shared/payday";
 
 const id = () => text("id").primaryKey();
 const createdAt = () =>
@@ -72,6 +73,14 @@ export const settings = sqliteTable("settings", {
   includeTransportInWall: integer("include_transport_in_wall", { mode: "boolean" })
     .notNull()
     .default(false),
+  /** 給料日 1〜31 (31 = 末日)。null = 使わない */
+  payDay: integer("pay_day"),
+  /** 締め日 1〜31 (31 = 末締め) */
+  closingDay: integer("closing_day").notNull().default(31),
+  /** 0 = 当月 / 1 = 翌月 / 2 = 翌々月払い */
+  payMonthOffset: integer("pay_month_offset").notNull().default(1),
+  /** 給料日が土日のとき */
+  payDayShift: text("pay_day_shift", { enum: PAY_DAY_SHIFTS }).notNull().default("before"),
 });
 
 export const members = sqliteTable(

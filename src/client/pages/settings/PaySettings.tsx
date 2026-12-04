@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { LAST_DAY, type PayDayShift } from "../../../shared/payday";
 import type { SettingsInput } from "../../../shared/schemas";
 import { api } from "../../lib/api";
 import { useAction, useResource } from "../../lib/useResource";
@@ -14,6 +15,12 @@ const WALL_PRESETS = [
 ];
 
 /** 保存するときの壁の名前 (候補の表示名から金額部分を除いたもの) */
+/** 1〜30日 と 末日 (31) */
+const DAY_OPTIONS = Array.from({ length: LAST_DAY }, (_, i) => i + 1).map((d) => ({
+  value: String(d),
+  label: d === LAST_DAY ? "末日" : `${d}日`,
+}));
+
 const presetName = (p: (typeof WALL_PRESETS)[number]) => p.label.replace(/^\S+\s/, "");
 
 /** 金額と名前の両方が一致するときだけ候補とみなす (同額で独自の名前を付けた場合は「金額を入力」のまま) */
@@ -27,6 +34,10 @@ type Form = {
   customWall: string;
   wallLabel: string;
   includeTransportInWall: boolean;
+  payDay: string; // "" = 設定しない
+  closingDay: string;
+  payMonthOffset: string;
+  payDayShift: PayDayShift;
 };
 
 const toForm = (s: SettingsInput): Form => {
@@ -38,6 +49,10 @@ const toForm = (s: SettingsInput): Form => {
     customWall: s.incomeWallYen != null && !preset ? String(s.incomeWallYen) : "",
     wallLabel: s.wallLabel ?? "",
     includeTransportInWall: s.includeTransportInWall,
+    payDay: s.payDay == null ? "" : String(s.payDay),
+    closingDay: String(s.closingDay ?? LAST_DAY),
+    payMonthOffset: String(s.payMonthOffset ?? 1),
+    payDayShift: s.payDayShift ?? "before",
   };
 };
 
@@ -74,6 +89,10 @@ export function PaySettings() {
       incomeWallYen: form.wall === "" ? null : preset ? preset.yen : num(form.customWall),
       wallLabel: form.wall === "" ? null : preset ? presetName(preset) : form.wallLabel || null,
       includeTransportInWall: form.includeTransportInWall,
+      payDay: form.payDay === "" ? null : Number(form.payDay),
+      closingDay: Number(form.closingDay),
+      payMonthOffset: Number(form.payMonthOffset),
+      payDayShift: form.payDayShift,
     };
     if (await run(() => api("/settings", { method: "PUT", body }))) setSaved(true);
   };
@@ -140,6 +159,56 @@ export function PaySettings() {
             checked={form.includeTransportInWall}
             onChange={(e) => set({ includeTransportInWall: e.target.checked })}
           />
+        )}
+
+        <Field label="給料日" id="payDay">
+          <Select id="payDay" value={form.payDay} onChange={(e) => set({ payDay: e.target.value })}>
+            <option value="">設定しない</option>
+            {DAY_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+
+        {form.payDay !== "" && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="締め日" id="closingDay">
+                <Select id="closingDay" value={form.closingDay} onChange={(e) => set({ closingDay: e.target.value })}>
+                  {DAY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.value === String(LAST_DAY) ? "末締め" : `${o.label}締め`}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="支払月" id="payMonthOffset">
+                <Select
+                  id="payMonthOffset"
+                  value={form.payMonthOffset}
+                  onChange={(e) => set({ payMonthOffset: e.target.value })}
+                >
+                  <option value="0">当月払い</option>
+                  <option value="1">翌月払い</option>
+                  <option value="2">翌々月払い</option>
+                </Select>
+              </Field>
+            </div>
+            <Field label="給料日が土日のとき" id="payDayShift">
+              <Select
+                id="payDayShift"
+                value={form.payDayShift}
+                onChange={(e) => set({ payDayShift: e.target.value as PayDayShift })}
+              >
+                <option value="before">前の平日にする</option>
+                <option value="after">後の平日にする</option>
+                <option value="none">そのまま</option>
+              </Select>
+              <Hint>祝日は考慮しません</Hint>
+            </Field>
+          </>
         )}
 
         <div className="flex items-center gap-2 pt-1">

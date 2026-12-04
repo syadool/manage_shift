@@ -13,6 +13,10 @@ const DEFAULTS = {
   incomeWallYen: null,
   wallLabel: null,
   includeTransportInWall: false,
+  payDay: null,
+  closingDay: 31,
+  payMonthOffset: 1,
+  payDayShift: "before" as const,
 };
 
 export const settingsRoutes = new Hono<AppEnv>()

@@ -50,6 +50,13 @@
       "when": 1794747039327,
       "tag": "0006_gcal",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796350161127,
+      "tag": "0007_payday",
+      "breakpoints": true
     }
   ]
 }

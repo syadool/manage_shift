@@ -104,6 +104,32 @@ describe("集計 API", () => {
     expect(r.data.settings).toMatchObject({ hourlyWage: 1200 });
   });
 
+  it("給与: 給料日ごとに締め日までの期間で集計する (年をまたぐ期間も含む)", async () => {
+    const { cookie, me } = await setup();
+    await call(cookie, "POST", "/shifts", {
+      memberId: me.id,
+      date: "2025-12-15",
+      shiftCodeId: null,
+      startTime: "09:00",
+      endTime: "17:00",
+      breakMinutes: 0,
+    });
+    const base = { hourlyWage: 1200, transportPerDay: 300, incomeWallYen: null, wallLabel: null, includeTransportInWall: false };
+    const none = await call(cookie, "GET", "/stats/pay?year=2026&today=2026-12-26");
+    expect(none.data.paydays).toEqual([]);
+    expect(none.data.nextPayday).toBeNull();
+
+    // 末締め翌月25日払い
+    await call(cookie, "PUT", "/settings", { ...base, payDay: 25, closingDay: 31, payMonthOffset: 1, payDayShift: "none" });
+    const r = await call(cookie, "GET", "/stats/pay?year=2026&today=2026-12-26");
+    expect(r.data.pay.total.workDays).toBe(3); // 年の集計は前年のシフトを含まない
+    expect(r.data.paydays).toHaveLength(12);
+    expect(r.data.paydays[0]).toMatchObject({ payDate: "2026-01-25", from: "2025-12-01", workDays: 1, total: 9900 });
+    expect(r.data.paydays[11]).toMatchObject({ payDate: "2026-12-25", from: "2026-11-01", to: "2026-11-30", workDays: 2, total: 15000 });
+    expect(r.data.nextPayday).toMatchObject({ payDate: "2027-01-25", from: "2026-12-01", to: "2026-12-31", total: 9900 });
+    expect(r.data.settings.payday).toMatchObject({ payDay: 25, closingDay: 31 });
+  });
+
   it("給与: 不正な年や基準日は 400、他ユーザーのシフトは含まない", async () => {
     const { cookie } = await setup();
     expect((await call(cookie, "GET", "/stats/pay?year=abc&today=2026-11-15")).status).toBe(400);

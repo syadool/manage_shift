@@ -2,6 +2,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { workedMinutes } from "../../shared/calc";
 import { addMonths, calendarCells, isValidDate, monthRange, today, WEEKDAYS, weekday } from "../../shared/dates";
+import { paydaysBetween } from "../../shared/payday";
+import type { SettingsInput } from "../../shared/schemas";
 import { ICON_PROPS } from "../components/Layout";
 import { Button, ErrorText, Hint } from "../components/ui";
 import {
@@ -14,6 +16,7 @@ import {
   type Shift,
   type UnknownShift,
 } from "../lib/shiftData";
+import { useResource } from "../lib/useResource";
 
 const monthLabel = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5, 7))}月`;
 export const dayLabel = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}（${WEEKDAYS[weekday(d)]}）`;
@@ -30,6 +33,18 @@ export function Calendar() {
   // シフトの記号 (手入力で記号なしのシフトは空)
   const symbolOf = (s: Shift) => (s.shiftCodeId ? (codeById.get(s.shiftCodeId)?.symbol ?? "") : "");
   const go = (n: number) => setParams({ m: addMonths(month, n) });
+  const { data: settingsData } = useResource<{ settings: SettingsInput }>("/settings");
+  const st = settingsData?.settings;
+  const paydays = new Set(
+    st?.payDay != null
+      ? paydaysBetween(from, to, {
+          payDay: st.payDay,
+          closingDay: st.closingDay ?? 31,
+          payMonthOffset: st.payMonthOffset ?? 1,
+          payDayShift: st.payDayShift ?? "before",
+        })
+      : [],
+  );
 
   const cells = calendarCells(month);
   // 自分の時間未登録のシフト (記号表に無い記号で取り込んだもの)
@@ -81,6 +96,7 @@ export function Calendar() {
               key={d}
               date={d}
               isToday={d === now}
+              isPayday={paydays.has(d)}
               {...coworkersOn(byDate.get(d) ?? [], me?.id ?? null)}
               unknown={myUnknown(d)}
               memberName={name}
@@ -92,7 +108,7 @@ export function Calendar() {
         )}
       </div>
 
-      <div className="flex gap-3 pt-3 pb-2 text-sm">
+      <div className="flex flex-wrap gap-x-3 gap-y-1 pt-3 pb-2 text-sm">
         <span>
           <span className="text-ink-500">出勤 </span>
           {myDays.length}日
@@ -101,6 +117,12 @@ export function Calendar() {
           <span className="text-ink-500">実働 </span>
           {formatMinutes(totalMinutes)}
         </span>
+        {[...paydays].map((d) => (
+          <span key={d}>
+            <span className="text-ink-500">給料日 </span>
+            {dayLabel(d)}
+          </span>
+        ))}
         {unknownDays > 0 && (
           <span className="text-ink-500" title="記号表に無い記号の日は、出勤・実働に含めていません">
             時間未登録 {unknownDays}日
@@ -142,6 +164,7 @@ export function Calendar() {
 function DayCell({
   date,
   isToday,
+  isPayday,
   mine,
   unknown,
   coworkers,
@@ -150,6 +173,7 @@ function DayCell({
 }: {
   date: string;
   isToday: boolean;
+  isPayday: boolean;
   mine: Shift[];
   unknown: UnknownShift[];
   coworkers: { memberId: string }[];
@@ -162,6 +186,12 @@ function DayCell({
       <span className={`text-xs ${isToday ? "font-bold text-ink-900 underline underline-offset-4" : "text-ink-500"}`}>
         {day}
       </span>
+      {isPayday && (
+        <span title="給料日" className="ml-1 rounded-sm border border-ink-300 px-0.5 text-xs leading-none text-ink-700">
+          <span aria-hidden="true" className="md:hidden">¥</span>
+          <span className="sr-only md:not-sr-only">給料日</span>
+        </span>
+      )}
       {mine.map((m) => {
         const symbol = symbolOf(m);
         return (
