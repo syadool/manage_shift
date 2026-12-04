@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { and, eq, gte, lte } from "drizzle-orm";
 import { coworkerStats, summarizePay, type PayRule, type WorkShift } from "../../shared/calc";
-import { nextPayday, paydaysInYear, type PaydayRule, type PayPeriod } from "../../shared/payday";
+import { nextPayday, paydaysBetween, paydaysInYear, type PaydayRule, type PayPeriod } from "../../shared/payday";
 import { daysBetween } from "../../shared/dates";
 import { dateString } from "../../shared/schemas";
 import { summarizeYear } from "../../shared/stats";
@@ -72,50 +72,30 @@ export const statsRoutes = new Hono<AppEnv>()
     });
   })
 
+  /* 給料日: 期間内の給料日ごとの支給見込み額 (カレンダー用) */
+  .get("/paydays", validate("query", rangeQuery), async (c) => {
+    const { from, to } = c.req.valid("query");
+    const { meId, rule, paydayRule } = await loadPaySettings(c.env, c.get("user")!.id);
+    const periods = paydayRule ? paydaysBetween(from, to, paydayRule) : [];
+    const mine = await myShifts(c.env, c.get("user")!.id, meId, periods);
+    return c.json({ paydays: periods.map((p) => payFor(p, mine, rule)) });
+  })
+
   /* 給与: 自分のシフトから1年分を集計し、年収の壁を判定する */
   .get("/pay", validate("query", payQuery), async (c) => {
     const userId = c.get("user")!.id;
     const { year, today } = c.req.valid("query");
-    const db = getDb(c.env);
-    const [me, setting] = await Promise.all([
-      db
-        .select({ id: members.id })
-        .from(members)
-        .where(and(eq(members.userId, userId), eq(members.isMe, true)))
-        .get(),
-      db.select().from(settings).where(eq(settings.userId, userId)).get(),
-    ]);
-    const rule = { hourlyWage: setting?.hourlyWage ?? 0, transportPerDay: setting?.transportPerDay ?? 0 };
-    const wall = {
-      yen: setting?.incomeWallYen ?? null,
-      label: setting?.wallLabel ?? null,
-      includeTransport: setting?.includeTransportInWall ?? false,
-    };
-    const paydayRule: PaydayRule | null =
-      setting?.payDay != null
-        ? {
-            payDay: setting.payDay,
-            closingDay: setting.closingDay,
-            payMonthOffset: setting.payMonthOffset,
-            payDayShift: setting.payDayShift,
-          }
-        : null;
+    const { meId, rule, wall, paydayRule } = await loadPaySettings(c.env, userId);
     const periods = paydayRule ? paydaysInYear(year, paydayRule) : [];
     const next = paydayRule ? nextPayday(today, paydayRule) : null;
     // 給料日の対象期間は年をまたぐので、年の範囲と合わせて取得する
-    const ranges = [{ from: `${year}-01-01`, to: `${year}-12-31` }, ...periods, ...(next ? [next] : [])];
-    const from = ranges.reduce((m, r) => (r.from < m ? r.from : m), ranges[0].from);
-    const to = ranges.reduce((m, r) => (r.to > m ? r.to : m), ranges[0].to);
-    const mine = me
-      ? await db
-          .select(shiftCols)
-          .from(shifts)
-          .where(
-            and(eq(shifts.userId, userId), eq(shifts.memberId, me.id), gte(shifts.date, from), lte(shifts.date, to)),
-          )
-      : [];
+    const mine = await myShifts(c.env, userId, meId, [
+      { from: `${year}-01-01`, to: `${year}-12-31` },
+      ...periods,
+      ...(next ? [next] : []),
+    ]);
     return c.json({
-      hasMe: !!me,
+      hasMe: !!meId,
       settings: { ...rule, ...wall, payday: paydayRule },
       // summarizeYear は対象年の外のシフトを除いて集計する
       pay: summarizeYear(year, mine, rule, today, wall),
@@ -123,3 +103,48 @@ export const statsRoutes = new Hono<AppEnv>()
       nextPayday: next ? payFor(next, mine, rule) : null,
     });
   });
+
+/** 「自分」のメンバーと、給与・年収の壁・給料日の設定 */
+async function loadPaySettings(env: Env, userId: string) {
+  const db = getDb(env);
+  const [me, setting] = await Promise.all([
+    db
+      .select({ id: members.id })
+      .from(members)
+      .where(and(eq(members.userId, userId), eq(members.isMe, true)))
+      .get(),
+    db.select().from(settings).where(eq(settings.userId, userId)).get(),
+  ]);
+  const rule: PayRule = { hourlyWage: setting?.hourlyWage ?? 0, transportPerDay: setting?.transportPerDay ?? 0 };
+  const wall = {
+    yen: setting?.incomeWallYen ?? null,
+    label: setting?.wallLabel ?? null,
+    includeTransport: setting?.includeTransportInWall ?? false,
+  };
+  const paydayRule: PaydayRule | null =
+    setting?.payDay != null
+      ? {
+          payDay: setting.payDay,
+          closingDay: setting.closingDay,
+          payMonthOffset: setting.payMonthOffset,
+          payDayShift: setting.payDayShift,
+        }
+      : null;
+  return { meId: me?.id ?? null, rule, wall, paydayRule };
+}
+
+/** 自分のシフトのうち、指定した期間をすべて覆う範囲のもの */
+async function myShifts(
+  env: Env,
+  userId: string,
+  meId: string | null,
+  ranges: { from: string; to: string }[],
+): Promise<WorkShift[]> {
+  if (!meId || ranges.length === 0) return [];
+  const from = ranges.reduce((m, r) => (r.from < m ? r.from : m), ranges[0].from);
+  const to = ranges.reduce((m, r) => (r.to > m ? r.to : m), ranges[0].to);
+  return getDb(env)
+    .select(shiftCols)
+    .from(shifts)
+    .where(and(eq(shifts.userId, userId), eq(shifts.memberId, meId), gte(shifts.date, from), lte(shifts.date, to)));
+}
