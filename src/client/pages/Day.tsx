@@ -138,7 +138,8 @@ function DayView({ date }: { date: string }) {
                   {overlaps.map(([oa, ob], i) => (
                     <span
                       key={i}
-                      className="absolute inset-y-0 bg-ink-700"
+                      // バーの端と一致する側は、ベースのバーと同じく角丸にする
+                      className={`absolute inset-y-0 bg-ink-700 ${oa === a ? "rounded-l-sm" : ""} ${ob === b ? "rounded-r-sm" : ""}`}
                       style={{ left: `${pct(oa)}%`, width: `${pct(ob) - pct(oa)}%` }}
                     />
                   ))}
